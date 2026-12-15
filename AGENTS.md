@@ -17,6 +17,9 @@
   추적 중(`tracking`) Trip은 worker가 출발까지 남은 일수 티어에 따라 자동 갱신한다.
 - 데이터 소스는 Google Flights(크롤링, 편도 leg + 왕복 rt)와 Naver(내부 API `searchFlights` 직접 호출, SSE, 쿠키 불필요, 데스크톱 UA)다.
   Naver는 카드 조건부 요금을 `cond_*`로 함께 보관한다. 제공자는 어댑터 인터페이스로 추가한다 (§5).
+- 출발 공항은 Trip마다 인천·김포 중 하나(`trips.origin`, 생성 후 변경 불가). 국내선(두 공항 모두 `DOMESTIC_AIRPORTS`)이면
+  Naver는 국내선 API(`flight/domestic/searchFlights`)로 분기하고 왕복 호출은 하지 않는다.
+  어떤 호출을 할지는 `domain/schedule.planned_calls`가 정하고, worker와 run 응답(`calls`, 진행 칩)이 같이 쓴다.
 
 **배포:** OCI 한국 리전 단일 `docker-compose.yml`. `app`(FastAPI + SPA), `worker`(상주, Chromium), `db`, `caddy`.
 
@@ -130,7 +133,7 @@ class ProviderResult:
 
 실측 전 잠정치이며 코드 상수 한 곳에서만 바꾼다.
 
-- `flight_friend/config.py`: `ORIGIN`, `MANUAL_COOLDOWN`(5분), `STUCK_RUN_AFTER`(10분), `NEAR_MISS_MIN_PCT/KRW`,
+- `flight_friend/config.py`: `ORIGIN`(기본 출발지), `ORIGINS`(ICN·GMP), `DOMESTIC_AIRPORTS`(국내 15곳), `MANUAL_COOLDOWN`(5분), `STUCK_RUN_AFTER`(10분), `NEAR_MISS_MIN_PCT/KRW`,
   `ALERT_DROP_PCT/KRW`, `MIN_TRACKING_DAYS`
 - `flight_friend/domain/schedule.py`: 갱신 주기 티어 `FAR/NEAR_TIER_DAYS`, `FAR/MID/NEAR_INTERVAL` (출발까지 남은 일수 기준)
 

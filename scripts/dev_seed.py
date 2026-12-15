@@ -56,12 +56,24 @@ IN_FLIGHTS = [
     ("TW232", "TW", "티웨이항공", ["TW232"], "19:40", "21:20", 100, 0, 125000),
     ("OZ132", "OZ", "아시아나항공", ["OZ132"], "14:25", "16:05", 100, 0, 171000),
 ]
+# 김포↔제주 (국내선 Trip 시드)
+CJU_OUT = [
+    ("RS6347", "RS", "에어서울", ["RS 6347"], "06:00", "07:15", 75, 0, 35300),
+    ("WE6501", "WE", "파라타항공", ["WE 6501"], "06:10", "07:25", 75, 0, 33100),
+    ("KE1003", "KE", "대한항공", ["KE 1003"], "06:15", "07:30", 75, 0, 42800),
+]
+CJU_IN = [
+    ("7C128", "7C", "제주항공", ["7C 128"], "18:30", "19:40", 70, 0, 39900),
+    ("TW718", "TW", "티웨이항공", ["TW 718"], "19:10", "20:20", 70, 0, 36400),
+]
 LONG_LABEL = "현대 M2/M3 Edition2(이용실적 충족시)"
 
 
-def leg(f: tuple, dest: str, direction: str, price: int, cond: tuple[int, str] | None = None) -> LegQuote:
+def leg(
+    f: tuple, dest: str, direction: str, price: int, cond: tuple[int, str] | None = None, origin: str = "ICN"
+) -> LegQuote:
     key, iata, name, nums, dep, arr, mins, stops, _ = f
-    dep_a, arr_a = ("ICN", dest) if direction == "out" else (dest, "ICN")
+    dep_a, arr_a = (origin, dest) if direction == "out" else (dest, origin)
     return LegQuote(
         flight_key=key,
         airline_iata=iata,
@@ -174,6 +186,23 @@ def seed_d() -> int:
     return trip
 
 
+def seed_e() -> int:
+    """김포→제주: GF·Naver 편도가 같은 항공편으로 겹치고(Naver는 카드 할인), Naver 왕복은 없다."""
+    out_date, ret_date = TODAY + timedelta(days=30), TODAY + timedelta(days=33)
+    trip = repo.create_trip("CJU", out_date, ret_date, Preferences(), origin="GMP")
+    observed = datetime.now(UTC) - timedelta(hours=1)
+    run_id = repo.enqueue_run(trip, "schedule")
+    for direction, flights, d in (("out", CJU_OUT, out_date), ("in", CJU_IN, ret_date)):
+        gf = [leg(f, "CJU", direction, f[8] + 800, origin="GMP") for f in flights]
+        nv = [leg(f, "CJU", direction, f[8], (f[8] - 1600, "KB국민 체크카드"), origin="GMP") for f in flights]
+        repo.save_snapshot(run_id, trip, "google_flights", "oneway", direction, d, ok(gf), observed)
+        repo.save_snapshot(run_id, trip, "naver", "oneway", direction, d, ok(nv), observed)
+    rts = [RtQuote("WE", "WE6501", 70500)]
+    repo.save_snapshot(run_id, trip, "google_flights", "roundtrip", None, out_date, ok([], rts), observed)
+    set_run(run_id, "done", observed)
+    return trip
+
+
 def fake_run(trip_id: int, interval: float = 2.5) -> None:
     """열린 run(없으면 새 run)에 6개 스냅샷을 interval초 간격으로 넣고 끝낸다 (worker 없이 RunProgress 확인용)."""
     trip = repo.get_trip(trip_id)
@@ -191,7 +220,7 @@ def fake_run(trip_id: int, interval: float = 2.5) -> None:
             ("roundtrip", None, [], trip.out_date),
         ):
             time.sleep(interval)
-            legs = [leg(f, trip.destination, direction or "out", f[8]) for f in flights]
+            legs = [leg(f, trip.destination, direction or "out", f[8], origin=trip.origin) for f in flights]
             rts = [RtQuote("7C", "7C1401", 232000)] if kind == "roundtrip" else []
             repo.save_snapshot(run_id, trip_id, provider, kind, direction, d, ok(legs, rts), datetime.now(UTC))
             print(f"  {provider} {kind} {direction}")
@@ -210,8 +239,8 @@ def main() -> None:
     if args.reset:
         reset()
     rng = random.Random(42)
-    a, b, c, d = seed_a(rng), seed_b(), seed_c(), seed_d()
-    print(f"a={a} b={b} c={c} d={d}")
+    a, b, c, d, e = seed_a(rng), seed_b(), seed_c(), seed_d(), seed_e()
+    print(f"a={a} b={b} c={c} d={d} e={e}")
 
 
 if __name__ == "__main__":
