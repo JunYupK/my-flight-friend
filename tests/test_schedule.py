@@ -2,12 +2,15 @@
 
 from datetime import UTC, date, datetime, timedelta, timezone
 
+import pytest
+
 from flight_friend.config import DOMESTIC_AIRPORTS, is_domestic
 from flight_friend.domain.schedule import (
     cooldown_remaining,
     days_to_departure,
     freshness_window,
     is_due,
+    planned_calls,
     refresh_interval,
 )
 from flight_friend.types import Preferences, Trip
@@ -115,3 +118,23 @@ def test_is_domestic() -> None:
     assert is_domestic("GMP", "CJU") and is_domestic("ICN", "CJU") and is_domestic("CJU", "GMP")
     assert not is_domestic("GMP", "HND") and not is_domestic("ICN", "FUK")
     assert len(DOMESTIC_AIRPORTS) == 15
+
+
+def test_planned_calls_international_six() -> None:
+    calls = planned_calls("ICN", "FUK", ["google_flights", "naver"])
+    assert [(c.provider, c.kind, c.direction) for c in calls] == [
+        ("google_flights", "oneway", "out"), ("google_flights", "oneway", "in"), ("google_flights", "roundtrip", None),
+        ("naver", "oneway", "out"), ("naver", "oneway", "in"), ("naver", "roundtrip", None),
+    ]
+
+
+@pytest.mark.parametrize("origin", ["GMP", "ICN"])
+def test_planned_calls_domestic_drops_naver_roundtrip(origin: str) -> None:
+    calls = planned_calls(origin, "CJU", ["google_flights", "naver"])
+    assert len(calls) == 5
+    assert ("naver", "roundtrip") not in {(c.provider, c.kind) for c in calls}
+    assert ("google_flights", "roundtrip") in {(c.provider, c.kind) for c in calls}
+
+
+def test_planned_calls_gmp_international_keeps_naver_roundtrip() -> None:
+    assert len(planned_calls("GMP", "HND", ["google_flights", "naver"])) == 6

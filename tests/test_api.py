@@ -305,6 +305,17 @@ def test_run_detail() -> None:
         ("in", "oneway", "ok", "google_flights"),
         ("out", "oneway", "ok", "google_flights"),
     ]
+    assert len(d["calls"]) == 6
+
+
+def test_run_detail_calls_domestic() -> None:
+    tid = client.post("/api/trips", json=body(destination="CJU", origin="GMP")).json()["id"]
+    run = repo.latest_run(tid)
+    assert run is not None
+    calls = client.get(f"/api/runs/{run.id}").json()["calls"]
+    assert len(calls) == 5
+    assert {"provider": "naver", "kind": "roundtrip", "direction": None} not in calls
+    assert calls[0] == {"provider": "google_flights", "kind": "oneway", "direction": "out"}
 
 
 def test_history_daily_points() -> None:

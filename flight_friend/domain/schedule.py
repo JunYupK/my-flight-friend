@@ -1,9 +1,12 @@
 # flight_friend/domain/schedule.py
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
-from flight_friend.config import MANUAL_COOLDOWN
+from flight_friend.config import MANUAL_COOLDOWN, is_domestic
 from flight_friend.types import Trip
 
 KST = ZoneInfo("Asia/Seoul")
@@ -53,3 +56,21 @@ def cooldown_remaining(last_requested_at: datetime | None, now: datetime) -> tim
 
     remaining = MANUAL_COOLDOWN - (now - last_requested_at)
     return max(timedelta(0), remaining)
+
+
+@dataclass(frozen=True)
+class PlannedCall:
+    provider: str
+    kind: Literal["oneway", "roundtrip"]
+    direction: Literal["out", "in"] | None
+
+
+def planned_calls(origin: str, destination: str, providers: Sequence[str]) -> list[PlannedCall]:
+    """제공자마다 가는 편·오는 편·왕복. 국내선이면 naver 왕복은 뺀다 (Naver 국내선은 편도 2장으로 판매)."""
+    domestic = is_domestic(origin, destination)
+    calls: list[PlannedCall] = []
+    for p in providers:
+        calls += [PlannedCall(p, "oneway", "out"), PlannedCall(p, "oneway", "in")]
+        if not (domestic and p == "naver"):
+            calls.append(PlannedCall(p, "roundtrip", None))
+    return calls

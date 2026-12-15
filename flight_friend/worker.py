@@ -12,7 +12,7 @@ from functools import partial
 from typing import Literal
 
 from flight_friend import db, history, repo
-from flight_friend.config import ORIGIN, RUN_TIMEOUT, STUCK_RUN_AFTER
+from flight_friend.config import RUN_TIMEOUT, STUCK_RUN_AFTER
 from flight_friend.domain.results import (
     MergedLeg,
     cheapest_combo,
@@ -20,7 +20,12 @@ from flight_friend.domain.results import (
     in_condition,
     stay_minutes,
 )
-from flight_friend.domain.schedule import days_to_departure, freshness_window, is_due
+from flight_friend.domain.schedule import (
+    days_to_departure,
+    freshness_window,
+    is_due,
+    planned_calls,
+)
 from flight_friend.domain.tracking import (
     KST,
     daily_series,
@@ -74,19 +79,21 @@ async def _execute(run: Run, trip: Trip, providers: list[ProviderSpec], timeout:
             saved.add(index)
 
         tasks: list[asyncio.Task[None]] = []
-        for spec in providers:
-            plan += [
-                (spec.name, "oneway", "out", trip.out_date),
-                (spec.name, "oneway", "in", trip.ret_date),
-                (spec.name, "roundtrip", None, trip.out_date),
-            ]
-            factories: list[Callable[[], Awaitable[ProviderResult]]] = [
-                partial(spec.oneway, ORIGIN, trip.destination, trip.out_date),
-                partial(spec.oneway, trip.destination, ORIGIN, trip.ret_date),
-                partial(spec.roundtrip, ORIGIN, trip.destination, trip.out_date, trip.ret_date),
-            ]
-            for f in factories:
-                tasks.append(asyncio.ensure_future(call_and_save(len(tasks), f)))
+        specs = {spec.name: spec for spec in providers}
+        origin, dest = trip.origin, trip.destination
+        for call in planned_calls(origin, dest, [spec.name for spec in providers]):
+            spec = specs[call.provider]
+            factory: Callable[[], Awaitable[ProviderResult]]
+            if call.kind == "roundtrip":
+                plan.append((spec.name, "roundtrip", None, trip.out_date))
+                factory = partial(spec.roundtrip, origin, dest, trip.out_date, trip.ret_date)
+            elif call.direction == "out":
+                plan.append((spec.name, "oneway", "out", trip.out_date))
+                factory = partial(spec.oneway, origin, dest, trip.out_date)
+            else:
+                plan.append((spec.name, "oneway", "in", trip.ret_date))
+                factory = partial(spec.oneway, dest, origin, trip.ret_date)
+            tasks.append(asyncio.ensure_future(call_and_save(len(tasks), factory)))
         started = time.monotonic()
         _, pending = await asyncio.wait(tasks, timeout=timeout)
         for task in pending:

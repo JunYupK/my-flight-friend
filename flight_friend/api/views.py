@@ -22,6 +22,7 @@ from flight_friend.domain.schedule import (
     KST,
     days_to_departure,
     freshness_window,
+    planned_calls,
     refresh_interval,
 )
 from flight_friend.domain.tracking import (
@@ -35,6 +36,8 @@ from flight_friend.domain.tracking import (
 from flight_friend.types import Preferences, Run, Snapshot, Trip
 
 JsonDict = dict[str, object]
+# worker가 수집하는 제공자 (진행 칩 순서)
+PROVIDER_ORDER = ("google_flights", "naver")
 
 
 def _iso(value: date | datetime | None) -> str | None:
@@ -339,9 +342,12 @@ def trip_list(now: datetime) -> list[JsonDict]:
 
 
 def run_view(run: Run) -> JsonDict:
+    trip = repo.get_trip(run.trip_id)
+    calls = planned_calls(trip.origin, trip.destination, PROVIDER_ORDER) if trip else []
     return {
         "id": run.id,
         "status": run.status,
+        "calls": [{"provider": c.provider, "kind": c.kind, "direction": c.direction} for c in calls],
         "snapshots": [
             {"provider": s.provider, "kind": s.kind, "direction": s.direction, "status": s.status}
             for s in repo.load_snapshot_meta([run.trip_id])
