@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta, timezone
 
+from flight_friend.config import DOMESTIC_AIRPORTS, is_domestic
 from flight_friend.domain.schedule import (
     cooldown_remaining,
     days_to_departure,
@@ -108,3 +109,9 @@ def test_today_is_kst_date():
     assert is_due(trip, None, now) is True
     # 2026-09-28 16:00 UTC == 9/29 01:00 KST -> 출발 지남
     assert is_due(trip, None, datetime(2026, 9, 28, 16, 0, tzinfo=UTC)) is False
+
+
+def test_is_domestic() -> None:
+    assert is_domestic("GMP", "CJU") and is_domestic("ICN", "CJU") and is_domestic("CJU", "GMP")
+    assert not is_domestic("GMP", "HND") and not is_domestic("ICN", "FUK")
+    assert len(DOMESTIC_AIRPORTS) == 15

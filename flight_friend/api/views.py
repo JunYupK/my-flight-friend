@@ -298,6 +298,7 @@ def trip_list_item(
     combo = cheapest_combo(in_condition(legs, trip.prefs), trip.prefs.max_price)
     return {
         "id": trip.id,
+        "origin": trip.origin,
         "destination": trip.destination,
         "out_date": trip.out_date.isoformat(),
         "ret_date": trip.ret_date.isoformat(),

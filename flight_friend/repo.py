@@ -54,16 +54,17 @@ def create_trip(
     ret_date: date,
     prefs: Preferences,
     target_price: int | None = None,
+    origin: str = "ICN",
 ) -> int:
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute(
             """
-            INSERT INTO trips (destination, out_date, ret_date, prefs, target_price)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO trips (origin, destination, out_date, ret_date, prefs, target_price)
+            VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (destination, out_date, ret_date, json.dumps(prefs.to_dict()), target_price),
+            (origin, destination, out_date, ret_date, json.dumps(prefs.to_dict()), target_price),
         )
         trip_id: int = cur.fetchone()[0]
         return trip_id

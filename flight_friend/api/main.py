@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from flight_friend import db, repo
 from flight_friend.api import views
+from flight_friend.config import ORIGINS
 from flight_friend.domain.schedule import KST, cooldown_remaining
 from flight_friend.types import Preferences, Trip
 
@@ -48,6 +49,7 @@ class PrefsBody(BaseModel):
 
 
 class TripCreate(BaseModel):
+    origin: Literal["ICN", "GMP"] = "ICN"
     destination: str = Field(pattern=r"^[A-Z]{3}$")
     out_date: date
     ret_date: date
@@ -91,8 +93,11 @@ def create_trip(body: TripCreate) -> dict[str, int]:
         raise HTTPException(status_code=422, detail="ret_date must be after out_date")
     if body.out_date < today:
         raise HTTPException(status_code=422, detail="out_date must not be in the past")
+    if body.destination in ORIGINS:
+        raise HTTPException(status_code=422, detail="destination must not be a departure airport")
     trip_id = repo.create_trip(
-        body.destination, body.out_date, body.ret_date, body.prefs.to_prefs(), body.target_price
+        body.destination, body.out_date, body.ret_date, body.prefs.to_prefs(), body.target_price,
+        origin=body.origin,
     )
     return {"id": trip_id, "run_id": repo.enqueue_run(trip_id, "manual")}
 

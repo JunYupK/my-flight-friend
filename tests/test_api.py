@@ -92,6 +92,31 @@ def test_create_trip_validation_422() -> None:
     assert repo.list_trips() == []
 
 
+def test_create_trip_origin_saved_and_defaults_icn() -> None:
+    r = client.post("/api/trips", json=body(destination="CJU", origin="GMP"))
+    assert r.status_code == 201
+    assert client.get(f"/api/trips/{r.json()['id']}").json()["trip"]["origin"] == "GMP"
+    r2 = client.post("/api/trips", json=body())
+    assert client.get(f"/api/trips/{r2.json()['id']}").json()["trip"]["origin"] == "ICN"
+
+
+@pytest.mark.parametrize("origin", ["gmp", " GMP", "PUS", "", "ICNN"])
+def test_create_trip_bad_origin_422(origin: str) -> None:
+    assert client.post("/api/trips", json=body(origin=origin)).status_code == 422
+    assert client.get("/api/trips").json() == []
+
+
+@pytest.mark.parametrize("dest", ["ICN", "GMP"])
+def test_create_trip_destination_origin_airport_422(dest: str) -> None:
+    assert client.post("/api/trips", json=body(destination=dest)).status_code == 422
+    assert client.post("/api/trips", json=body(destination=dest, origin="GMP")).status_code == 422
+
+
+def test_list_item_has_origin() -> None:
+    client.post("/api/trips", json=body(destination="CJU", origin="GMP"))
+    assert client.get("/api/trips").json()[0]["origin"] == "GMP"
+
+
 def test_trip_view_shape() -> None:
     trip_id = make_trip(Preferences(nonstop_only=True))
     now = datetime.now(UTC)
@@ -318,7 +343,7 @@ def test_trip_list_items() -> None:
     items = {i["id"]: i for i in client.get("/api/trips").json()}
     item = items[trip_id]
     assert set(item) == {
-        "id", "destination", "out_date", "ret_date", "days_to_departure", "tracking", "current",
+        "id", "origin", "destination", "out_date", "ret_date", "days_to_departure", "tracking", "current",
         "current_observed_at", "change_vs_start_pct", "archived",
         "best_combo", "provider_totals", "series", "low", "low_day", "is_low_now", "target_price",
         "next_auto_at", "provider_status", "open_run_id", "last_checked_at",
