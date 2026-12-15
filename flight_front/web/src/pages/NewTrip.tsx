@@ -42,8 +42,14 @@ function Section({ title, error, children }: { title: string; error?: string; ch
   );
 }
 
+const ORIGIN_OPTIONS: { code: "ICN" | "GMP"; label: string }[] = [
+  { code: "ICN", label: "인천" },
+  { code: "GMP", label: "김포" },
+];
+
 export default function NewTrip() {
   const navigate = useNavigate();
+  const [origin, setOrigin] = useState<"ICN" | "GMP">("ICN");
   const [destination, setDestination] = useState("");
   const [range, setRange] = useState<DateRangeValue>({});
   const [prefs, setPrefs] = useState<Preferences>(EMPTY_PREFS);
@@ -68,6 +74,7 @@ export default function NewTrip() {
     let id: number;
     try {
       const res = await createTrip({
+        origin,
         destination,
         out_date: iso(range.from),
         ret_date: iso(range.to),
@@ -104,8 +111,26 @@ export default function NewTrip() {
       <h1 className="mb-4 text-xl font-semibold">새 Trip</h1>
       <Card className="rounded-2xl">
         <CardContent className="space-y-6">
+          <Section title="출발">
+            <div className="flex gap-1" role="group" aria-label="출발 공항">
+              {ORIGIN_OPTIONS.map((o) => (
+                <Button
+                  key={o.code}
+                  type="button"
+                  size="sm"
+                  variant={o.code === origin ? "secondary" : "ghost"}
+                  aria-pressed={o.code === origin}
+                  onClick={() => setOrigin(o.code)}
+                  className="rounded-full px-4"
+                >
+                  {o.label}
+                </Button>
+              ))}
+            </div>
+          </Section>
           <Section title="목적지" error={errors.destination}>
             <DestinationCombobox
+              exclude={["ICN", "GMP"]}
               value={destination}
               onChange={(v) => {
                 setDestination(v);

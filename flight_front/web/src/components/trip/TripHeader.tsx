@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft, Loader2, RefreshCw, Settings2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import OriginNote from "@/components/common/OriginNote";
 import ProviderBadge from "@/components/common/ProviderBadge";
 import { cityName } from "@/data/airports";
 import { STATUS_REASON } from "@/lib/providers";
@@ -46,7 +47,8 @@ export default function TripHeader({ view, onRun, running, cooldownSeconds, onOp
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight">
             {cityName(trip.destination) ?? trip.destination}
-            {cityName(trip.destination) && <span className="text-muted-foreground"> {trip.destination}</span>}
+            {cityName(trip.destination) && <span className="text-muted-foreground"> {trip.destination}</span>}{" "}
+            <OriginNote origin={trip.origin} />
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {md(trip.out_date)}–{md(trip.ret_date)} · {nights}박 {nights + 1}일 · {dday(trip.days_to_departure)}

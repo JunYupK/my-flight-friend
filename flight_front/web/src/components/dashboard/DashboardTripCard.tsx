@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import CondPriceTag from "@/components/common/CondPriceTag";
 import Money from "@/components/common/Money";
+import OriginNote from "@/components/common/OriginNote";
 import ProviderBadge from "@/components/common/ProviderBadge";
 import Sparkline from "@/components/common/Sparkline";
 import { cityName } from "@/data/airports";
@@ -79,7 +80,8 @@ export default function DashboardTripCard({ trip }: { trip: TripSummary }) {
           <div className="min-w-0">
             <div className="font-semibold">
               {cityName(trip.destination) ?? trip.destination}{" "}
-              <span className="text-muted-foreground">{trip.destination}</span>
+              <span className="text-muted-foreground">{trip.destination}</span>{" "}
+              <OriginNote origin={trip.origin} />
             </div>
             <div className="text-xs text-muted-foreground">
               {formatDate(trip.out_date)} – {formatDate(trip.ret_date)} · {nights}박 {nights + 1}일

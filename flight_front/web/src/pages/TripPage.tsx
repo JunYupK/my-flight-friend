@@ -19,7 +19,6 @@ import RunProgress from "../components/trip/RunProgress";
 import SelectionPanel from "../components/trip/SelectionPanel";
 import TripHeader from "../components/trip/TripHeader";
 import TripSettingsSheet from "../components/trip/TripSettingsSheet";
-import { PROVIDERS } from "@/lib/providers";
 
 const POLL_MS = 2000;
 const HIGHLIGHT_MS = 3000;
@@ -208,9 +207,6 @@ export default function TripPage() {
     if (v.trip.id === id) setTripIfLatest(++viewSeq.current, v);
   };
   const noLegs = trip.legs.out.length === 0 && trip.legs.in.length === 0;
-  const providerIds = Array.from(
-    new Set([...trip.providers.map((p) => p.provider), ...(run?.snapshots ?? []).map((s) => s.provider), ...Object.keys(PROVIDERS)]),
-  );
 
   const chart = <PriceHistoryChart points={points} target={trip.trip.target_price} />;
 
@@ -224,7 +220,7 @@ export default function TripPage() {
           cooldownSeconds={cooldown > 0 ? cooldown : null}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        {running && <RunProgress snapshots={run?.snapshots ?? []} providers={providerIds} />}
+        {running && <RunProgress snapshots={run?.snapshots ?? []} calls={run?.calls ?? []} />}
         {noLegs ? (
           <>
             {!running && (
