@@ -549,3 +549,13 @@ _갱신: 2026-12-15_
 - 검증: 이 환경엔 Docker가 없어 이미지 빌드는 배포에서 확인. 패키지명은 같은 베이스 이미지의 10/29 빌드 로그(`trixie/main arm64 libatomic1`)로 확인.
 - 발견: 10/29 배포 실패는 서버 디스크 부족(`no space left on device`)이었다 → 서버 worker는 그 이전 이미지로 동작 중이었음(국내선 코드 미반영).
 - 다음 작업자에게: 배포 성공 전까지 김포 출발 Trip은 옛 worker가 인천 출발로 수집한다. 의존성 고정(crawl4ai/playwright)은 보류(사용자 결정).
+
+## 2026-12-16 — Claude Code — 배포 디스크 부족 대응 + 서버 점검 워크플로
+
+- 브랜치 / 커밋: `claude/dazzling-shannon-4x04v7`
+- 계기: #74(libatomic1) 머지 후 재배포에서 Playwright 설치는 통과했지만 worker 이미지 압축 해제 중 `no space left on device` (10/29 실패와 같은 원인).
+- 한 일:
+  - `deploy.yml`: worker 빌드 직전에 `df -h /`·`docker system df`를 로그로 남기고, 여유가 10G 미만이면 `docker builder prune -af` + `docker image prune -f`. 볼륨·태그 이미지(:prev)는 대상 아님. 여유가 충분하면 캐시를 유지(캐시 없으면 worker 빌드 10분+).
+  - `server-check.yml`(수동 실행): 배포와 같은 SSH 비밀값으로 디스크·Docker·컨테이너 상태 출력, `prune` 입력이 true면 같은 정리. 배포와 같은 concurrency 그룹으로 직렬화.
+- 검증: YAML 파싱·`bash -n` 통과, 여유 공간 계산 스니펫 로컬 실행 확인. 실제 동작은 머지 후 Actions에서 확인.
+- 다음 작업자에게: 서버에 "직접 쿼리" 수단은 아직 없음 — 사용자와 방식 논의 예정.

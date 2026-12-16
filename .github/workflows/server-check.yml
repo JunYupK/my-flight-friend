@@ -1,0 +1,46 @@
+name: Server check
+
+# 서버 디스크·Docker 상태를 확인하고(선택 시) 빌드 캐시를 정리한다.
+# 배포와 같은 SSH 비밀값을 쓰므로 키가 GitHub 밖으로 나가지 않는다. 정해 둔 명령만 실행한다.
+# 실행: Actions 탭 → Server check → Run workflow (또는 REST: POST .../actions/workflows/server-check.yml/dispatches)
+on:
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: "빌드 캐시·태그 없는 이미지 정리 (볼륨·태그 달린 이미지는 유지)"
+        type: boolean
+        default: false
+
+# 배포와 겹치지 않게 같은 그룹으로 직렬화 (빌드 중에 캐시를 지우지 않도록)
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect server via SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          PRUNE: ${{ inputs.prune }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: PRUNE
+          command_timeout: 15m
+          script: |
+            set -eo pipefail
+            cd ~/my-flight-friend
+            echo "== disk"; df -h /
+            echo "== docker"; docker system df
+            echo "== containers"; docker compose --profile full ps
+            echo "== repo"; git log --oneline -1
+            if [ "$PRUNE" = "true" ]; then
+              echo "== prune build cache + dangling images"
+              docker builder prune -af
+              docker image prune -f
+              echo "== disk after"; df -h /
+              docker system df
+            fi
