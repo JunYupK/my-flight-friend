@@ -538,3 +538,14 @@ _갱신: 2026-12-15_
   - 로컬 worker run 1회(김포→제주): `done`, 호출 5건. Naver 2건 ok. GF는 오는 편 ok·가는 편/왕복 `blocked` — 같은 시점 인천→후쿠오카도 `blocked`라 샌드박스 IP 차단(코드 무관). 오는 편 카드 108개 중 72개가 GF·Naver 병합.
 - 결정 / 발견: 국내선 GF 왕복은 유지(오전 실측 ok 71건). 국내선 fixture는 실측 응답에서 앞 6개 항공편만, `fares[].etc`(판매처 내부 블롭)는 제거.
 - 다음 작업자에게: 배포 후 OCI에서 김포→제주 Trip 첫 run의 Naver 국내선 상태 확인(로컬은 차단 없음, OCI 데이터센터 IP는 미확인 — 막히면 기존 blocked 판정·운영 알림이 잡는다).
+
+## 2026-12-16 — Claude Code — worker 이미지 빌드 실패 수정 (libatomic1)
+
+- 브랜치 / 커밋: `claude/dazzling-shannon-4x04v7`
+- 계기: PR #73 머지 후 Deploy 실패. app은 정상 배포·헬스체크 통과, worker 이미지 빌드에서 `playwright install` 이 exit 127.
+- 원인: `crawl4ai>=0.8.0` 미고정 → 이번 빌드에서 crawl4ai 0.9.6 / Playwright 1.66.0 설치. 1.66.0 번들 `driver/node`(arm64)가 `libatomic.so.1`을 새로 요구하는데 `python:3.11-slim`에 없음.
+  arm64 휠을 받아 `readelf -d`로 비교: 1.66.0만 `NEEDED libatomic.so.1`, 1.64.1은 없음.
+- 한 일: `Dockerfile.collector`에서 `playwright install` 전에 `apt-get install libatomic1` (같은 RUN, apt cache mount 그대로).
+- 검증: 이 환경엔 Docker가 없어 이미지 빌드는 배포에서 확인. 패키지명은 같은 베이스 이미지의 10/29 빌드 로그(`trixie/main arm64 libatomic1`)로 확인.
+- 발견: 10/29 배포 실패는 서버 디스크 부족(`no space left on device`)이었다 → 서버 worker는 그 이전 이미지로 동작 중이었음(국내선 코드 미반영).
+- 다음 작업자에게: 배포 성공 전까지 김포 출발 Trip은 옛 worker가 인천 출발로 수집한다. 의존성 고정(crawl4ai/playwright)은 보류(사용자 결정).
