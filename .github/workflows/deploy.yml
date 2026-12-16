@@ -97,6 +97,22 @@ jobs:
             # ARM64 에서 캐시 미스 시 10분+ 소요되므로 헬스체크 이후로 분리.
             # 빌드 실패 시 set -e 로 워크플로 전체가 실패한다 (worker 가 stale
             # 이미지로 계속 도는 상황을 조용히 넘기지 않기 위함).
+            # 디스크 여유가 부족하면 빌드 캐시부터 비운다 — worker 이미지(Chromium 포함)
+            # 압축 해제 중 'no space left on device' 로 배포가 두 번 실패했다 (10/29, 12/16).
+            # 캐시를 비우면 그 빌드는 느려지므로(10분+) 여유가 충분할 땐 건드리지 않는다.
+            # 볼륨(DB)·태그 달린 이미지(:prev 롤백용)는 대상이 아니다.
+            MIN_FREE_GB=10
+            echo "Disk before worker build:"
+            df -h /
+            docker system df
+            AVAIL_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+            if [ "${AVAIL_GB:-0}" -lt "$MIN_FREE_GB" ]; then
+              echo "Only ${AVAIL_GB}G free (< ${MIN_FREE_GB}G): pruning build cache and dangling images"
+              docker builder prune -af
+              docker image prune -f
+              df -h /
+            fi
+
             echo "Building worker image (failure fails this workflow)"
             docker compose --profile full build worker
             docker compose --profile full up -d worker
