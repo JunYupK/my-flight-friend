@@ -15,10 +15,10 @@
 
 ## 현재 상태
 
-_갱신: 2026-10-02_
+_갱신: 2026-12-15_
 
 - **운영 중 (V2):** Trip 중심 추적, 제공자 Google Flights + Naver, OCI 단일 서버 배포. 설계 `docs/superpowers/specs/2026-09-28-flight-friend-v2-design.md`.
-- **완료:** M1(PR #62), V1 은퇴(#63, V1 코드는 커밋 `d8e0422`), M2 Naver(#64), FE 대개편(#65), Trip 삭제(#66), 문서 정리·README(#67), 전 세계 공항 검색(#68), 수집별 가격 추이(#69).
+- **완료:** M1(PR #62), V1 은퇴(#63, V1 코드는 커밋 `d8e0422`), M2 Naver(#64), FE 대개편(#65), Trip 삭제(#66), 문서 정리·README(#67), 전 세계 공항 검색(#68), 수집별 가격 추이(#69), 커넥션 풀·대시보드 쿼리(#71), 요약 캐시·압축(#72). 국내선(김포 출발·Naver 국내선) 브랜치 작업 완료 — PR 대기.
 - **보류:** Skyscanner(PerimeterX 차단, 근거·재개 조건은 `TODOS.md`).
 - **사용자 서버 작업 대기:** `pg_dump` 백업 → `scripts/v1_freeze.sql` (로컬 리허설 통과).
 - **다음 후보:** V1 데이터 활용(서버에서 V1 규모 쿼리 결과 대기).
@@ -519,3 +519,22 @@ _갱신: 2026-10-02_
 - 검증: pytest 216 passed(신규 `test_history.py` 6: 전체 계산과 동일·캐시 저장, prefs 변경 재계산, 진행 중 run 미저장, 늦게 붙은 스냅샷 재계산, 현재 상태 동일, 묶음 = 개별), `ruff check .`, `npm run build`. 운영 규모 시드(+진행 중 run 1개)에서 master 워크트리와 새 코드의 응답 20종(목록·상세 6·추이 12·run 진행) 1.6MB 바이트 동일.
 - 결과(같은 데이터, TestClient 중앙값 2회): `/api/trips` 6,060 → 126ms(48배), 상세 849 → 55ms, `/history/runs` 790 → 11ms, `/history` 780 → 10ms. 요약이 비어 있는 첫 요청은 7.3초(1회 백필, 배포 후엔 worker 시작 시 채움). gzip 추정: 상세 665KB → 33KB, JS 315KB → 102KB.
 - 결정 / 발견: `test_worker`의 Trip 삭제 테스트가 남기는 "Task exception was never retrieved" 로그는 master에서도 동일(기존 minor). Caddy는 로컬에 없어 `encode` 설정은 배포 후 응답 헤더(`content-encoding`)로 확인 필요.
+- 배포 후 확인(2026-10-12, 외부에서 curl, 서버 시간 = TTFB − TLS 연결): `/api/trips` 약 4.1초 → 약 0.37초(그중 `/healthz` 기준 왕복 ~0.23초), 상세 ~0.28초. `content-encoding: zstd` 적용 — 상세 JSON 388KB → 20KB, `/api/trips` 10.7KB → 1.8KB, JS 315KB → 107KB. 사용자 체감 "메인페이지 빨라짐".
+
+## 2026-12-15 — Claude Code — 국내선 지원 (김포 출발 · Naver 국내선)
+
+- 브랜치 / 커밋: `claude/dazzling-shannon-4x04v7` — 설계 `35ffa71`, 계획 `dba7df3`, 구현 `396fb8c`(출발지) · `2a099ab`(호출 계획) · `0ffdd69`(Naver 국내선) · `9a06a18`(화면) + 시드·문서
+- 계기: 제주 Trip에서 Naver가 매번 오류 — 국제선 API가 국내 공항끼리를 `400 All routes are domestic airports`로 거절. 출발지도 ICN 고정이라 제주 직항이 하루 1편 수준.
+- 한 일:
+  - Trip 출발 공항 선택(ICN·GMP, 기존 `trips.origin` 컬럼 사용 — 스키마 변경 없음). 목적지 ICN·GMP는 422.
+  - `config.DOMESTIC_AIRPORTS`·`is_domestic`, `domain/schedule.planned_calls`(국내선이면 naver 왕복 제외) → worker와 run 응답 `calls`가 공유.
+  - Naver 어댑터 국내선 분기: `flight/domestic/searchFlights`(limit 1000), 좌석 등급별 행을 항공편으로 묶어 최저 운임, 카드 할인(`discountFare`)은 더 쌀 때만 조건부, 코드셰어 제외, 링크는 날짜 검색 페이지.
+  - 화면: 새 Trip 출발 토글(인천/김포), 목적지 목록에서 인천·김포 제외, "김포 출발" 표시(대시보드·상세·삭제 확인), 진행 칩은 `calls`대로.
+  - `dev_seed.py`에 김포→제주 Trip(`seed_e`).
+- 검증:
+  - `pytest tests/ -q` → 247 passed + 1 deselected(`test_search_oneway_errors_when_crawl4ai_missing` — 로컬에 crawl4ai를 설치해서만 실패, CI 무관), `ruff check .` 통과, `npm run build` 통과.
+  - `ui_snap.py` 1200/390px·다크: 가로 넘침 없음. 새 Trip 화면에서 김포 토글 `aria-pressed`, 목적지 검색 "김포/인천/GMP/ICN" 결과 0건, "제주" 정상.
+  - 실측(로컬): Naver 국내선 GMP→CJU ok 106편, GMP→HND(국제선 경로) ok 75편, ICN→CJU 2027-01-14는 그날 운항 없음(0행, `empty` 정상).
+  - 로컬 worker run 1회(김포→제주): `done`, 호출 5건. Naver 2건 ok. GF는 오는 편 ok·가는 편/왕복 `blocked` — 같은 시점 인천→후쿠오카도 `blocked`라 샌드박스 IP 차단(코드 무관). 오는 편 카드 108개 중 72개가 GF·Naver 병합.
+- 결정 / 발견: 국내선 GF 왕복은 유지(오전 실측 ok 71건). 국내선 fixture는 실측 응답에서 앞 6개 항공편만, `fares[].etc`(판매처 내부 블롭)는 제거.
+- 다음 작업자에게: 배포 후 OCI에서 김포→제주 Trip 첫 run의 Naver 국내선 상태 확인(로컬은 차단 없음, OCI 데이터센터 IP는 미확인 — 막히면 기존 blocked 판정·운영 알림이 잡는다).

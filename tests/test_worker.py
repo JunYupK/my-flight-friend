@@ -48,8 +48,8 @@ def failed() -> ProviderResult:
     return ProviderResult(status="error", legs=[], rts=[], error="boom", seconds=0.1)
 
 
-def make_trip(target: int | None = None, out: date = OUT) -> Trip:
-    trip_id = repo.create_trip("FUK", out, RET, Preferences(), target)
+def make_trip(target: int | None = None, out: date = OUT, dest: str = "FUK", origin: str = "ICN") -> Trip:
+    trip_id = repo.create_trip(dest, out, RET, Preferences(), target, origin=origin)
     trip = repo.get_trip(trip_id)
     assert trip is not None
     return trip
@@ -109,6 +109,22 @@ def test_execute_run_saves_six_snapshots() -> None:
         + [(p, "oneway", "in", RET) for p in ("google_flights", "naver")]
         + [(p, "roundtrip", None, OUT) for p in ("google_flights", "naver")]
     )
+    finished = repo.get_run(run.id)
+    assert finished is not None and finished.status == "done"
+
+
+def test_domestic_trip_uses_origin_and_skips_naver_roundtrip() -> None:
+    trip = make_trip(dest="CJU", origin="GMP")
+    run = claim(trip)
+    calls: list[tuple[str, str, str, str]] = []
+    run_execute(run, trip, [fake_spec("google_flights", calls), fake_spec("naver", calls)])
+    assert sorted(c[1:] for c in calls if c[0] == "naver") == sorted(
+        [("GMP", "CJU", "2026-12-20"), ("CJU", "GMP", "2026-12-23")]
+    )
+    assert ("GMP", "CJU", "2026-12-20~2026-12-23") in [c[1:] for c in calls if c[0] == "google_flights"]
+    snaps = repo.load_snapshots(trip.id)
+    assert len(snaps) == 5
+    assert not [s for s in snaps if s.provider == "naver" and s.kind == "roundtrip"]
     finished = repo.get_run(run.id)
     assert finished is not None and finished.status == "done"
 

@@ -210,3 +210,12 @@ def test_open_run_ids():
     assert repo.open_run_ids(trip_id) == {first, second}
     repo.finish_run(first, "done")
     assert repo.open_run_ids(trip_id) == {second}
+
+
+def test_create_trip_origin_roundtrip() -> None:
+    out, ret = date(2027, 1, 13), date(2027, 1, 16)
+    tid = repo.create_trip("CJU", out, ret, Preferences(), origin="GMP")
+    trip = repo.get_trip(tid)
+    assert trip is not None and trip.origin == "GMP"
+    default = repo.get_trip(repo.create_trip("FUK", out, ret, Preferences()))
+    assert default is not None and default.origin == "ICN"

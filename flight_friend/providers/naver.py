@@ -14,12 +14,18 @@ from urllib.parse import quote
 
 import httpx
 
-from flight_friend.config import NAVER_ONEWAY_TIMEOUT, NAVER_ROUNDTRIP_TIMEOUT
+from flight_friend.config import (
+    NAVER_ONEWAY_TIMEOUT,
+    NAVER_ROUNDTRIP_TIMEOUT,
+    is_domestic,
+)
 from flight_friend.providers.airlines import flight_key
 from flight_friend.types import LegQuote, ProviderResult, RtQuote
 
 PROVIDER = "naver"
 API_URL = "https://flight-api.naver.com/flight/international/searchFlights"
+# 국내 공항끼리는 국제선 API가 400("All routes are domestic airports")을 낸다 → 국내선 API로 분기.
+DOMESTIC_API_URL = "https://flight-api.naver.com/flight/domestic/searchFlights"
 
 _HEADERS = {
     "content-type": "application/json",
@@ -34,6 +40,7 @@ _HEADERS = {
 }
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 _WEB = "https://flight.naver.com/flights/international"
+_WEB_DOMESTIC = "https://flight.naver.com/flights/domestic"
 
 
 def _compact(d: date) -> str:
@@ -112,12 +119,12 @@ def _roundtrip_body(dep: str, arr: str, out_date: date, ret_date: date) -> dict:
 
 
 async def _post_search(
-    client: httpx.AsyncClient, body: dict, timeout: float,
+    client: httpx.AsyncClient, url: str, body: dict, timeout: float,
 ) -> tuple[str, dict | None, str | None]:
     """(status, 마지막 스냅샷 | None, error). 스냅샷이 있으면 status는 "ok"(임시)."""
     try:
         resp = await asyncio.wait_for(
-            client.post(API_URL, json=body, headers=_HEADERS, timeout=timeout), timeout
+            client.post(url, json=body, headers=_HEADERS, timeout=timeout), timeout
         )
     except TimeoutError:  # 단계별 타임아웃이 아닌 전체 상한
         return "error", None, "timeout"
@@ -270,20 +277,132 @@ def _snapshot_to_legs(snapshot: dict, dep: str, arr: str, date_: date) -> list[L
     return sorted(best.values(), key=lambda leg: leg.price)
 
 
+# --- 국내선 (국내 공항끼리: 별도 API·응답 구조) ---------------------------------
+
+
+def build_domestic_search_url(dep: str, arr: str, date_: date) -> str:
+    return f"{_WEB_DOMESTIC}/{dep}-{arr}-{_compact(date_)}?adult=1&fareType=YC"
+
+
+def _domestic_body(dep: str, arr: str, date_: date) -> dict:
+    """Naver 국내선 웹이 보내는 본문 그대로. limit만 키워 한 번에 전부 받는다 (김포→제주 하루 약 280행)."""
+    return {
+        "type": "domestic",
+        "device": "pc",
+        "fareType": "YC",
+        "itineraries": [
+            {"departureAirport": dep, "arrivalAirport": arr, "departureDate": _compact(date_)}
+        ],
+        "person": {"adult": 1, "child": 0, "infant": 0},
+        "tripType": "OW",
+        "flightFilter": {
+            "filter": {"type": "departure"},
+            "limit": 1000,
+            "skip": 0,
+            "sort": {"segment.departure.time": 1, "minFare": 1},
+        },
+        "initialRequest": True,
+    }
+
+
+def _domestic_partner_note(snapshot: dict) -> str | None:
+    st = snapshot.get("status") or {}
+    if st.get("isComplete") is False:
+        return f"partners {st.get('completePartnerCount')}/{st.get('availablePartnerCount')}"
+    return None
+
+
+def _domestic_fares(fares: list) -> tuple[int | None, tuple[int, str] | None]:
+    """(무조건 최저 총액, 카드 할인 최저 (총액, 카드 이름) | None). discountFare가 null인 운임은 할인 후보 아님."""
+    base: int | None = None
+    cond: tuple[int, str] | None = None
+    for fare in fares:
+        if not isinstance(fare, dict) or not isinstance(fare.get("adultTotalFare"), int):
+            continue
+        total = fare["adultTotalFare"]
+        base = total if base is None else min(base, total)
+        disc = fare.get("discountFare")
+        if not isinstance(disc, dict) or not isinstance(disc.get("adultDiscountFare"), int):
+            continue
+        name = ((disc.get("discountInfo") or {}).get("cardType") or {}).get("name")
+        if isinstance(name, str) and name and (cond is None or disc["adultDiscountFare"] < cond[0]):
+            cond = (disc["adultDiscountFare"], name)
+    return base, cond
+
+
+def _domestic_to_legs(snapshot: dict, dep: str, arr: str, date_: date) -> list[LegQuote]:
+    """행 = 항공편 × 좌석 등급 → 항공편(segmentId)으로 묶어 최저 운임. 코드셰어·공항 불일치·이상 행은 버린다."""
+    airline_names = (snapshot.get("status") or {}).get("airlinesCodeMap") or {}
+    url = build_domestic_search_url(dep, arr, date_)
+    groups: dict[str, tuple[dict, list]] = {}
+    for row in snapshot.get("flights") or []:
+        if not isinstance(row, dict) or not isinstance(row.get("segment"), dict):
+            continue
+        seg = row["segment"]
+        airline, number = seg.get("airlineCode"), seg.get("flightNumber")
+        if not airline or number is None or not str(number).strip():
+            continue
+        if seg.get("opCode") and seg["opCode"] != airline:
+            continue
+        d, a = seg.get("departure") or {}, seg.get("arrival") or {}
+        if d.get("airportCode") != dep or a.get("airportCode") != arr:
+            continue
+        if _hhmm(d.get("time")) is None or _hhmm(a.get("time")) is None:
+            continue
+        key = seg.get("segmentId") or f"{airline}{number}{d.get('time')}"
+        groups.setdefault(key, (seg, []))[1].extend(row.get("fares") or [])
+    legs: list[LegQuote] = []
+    for seg, fares in groups.values():
+        price, cond = _domestic_fares(fares)
+        if price is None:
+            continue
+        airline = seg["airlineCode"]
+        dep_time = _hhmm(seg["departure"]["time"])
+        arr_time = _hhmm(seg["arrival"]["time"])
+        cheaper = cond is not None and cond[0] < price
+        duration = seg.get("flightDuration")
+        legs.append(
+            LegQuote(
+                flight_key=flight_key(date_, dep, arr, dep_time, arr_time, 0, airline),
+                airline_iata=airline,
+                airline_name=airline_names.get(airline) or airline,
+                flight_numbers=[f"{airline} {str(seg['flightNumber']).lstrip('0') or '0'}"],
+                dep_airport=dep,
+                arr_airport=arr,
+                dep_time=dep_time,
+                arr_time=arr_time,
+                duration_min=duration if isinstance(duration, int) else None,
+                stops=0,
+                price=price,
+                booking_url=url,
+                search_url=url,
+                cond_price=cond[0] if cheaper else None,
+                cond_label=cond[1] if cheaper else None,
+                cond_booking_url=url if cheaper else None,
+            )
+        )
+    return sorted(legs, key=lambda leg: leg.price)
+
+
 async def search_oneway(
     client: httpx.AsyncClient, dep: str, arr: str, date_: date,
 ) -> ProviderResult:
     t0 = time.perf_counter()
-    status, snapshot, error = await _post_search(
-        client, _oneway_body(dep, arr, date_), NAVER_ONEWAY_TIMEOUT,
+    domestic = is_domestic(dep, arr)
+    url, body = (DOMESTIC_API_URL, _domestic_body(dep, arr, date_)) if domestic else (
+        API_URL, _oneway_body(dep, arr, date_)
     )
+    status, snapshot, error = await _post_search(client, url, body, NAVER_ONEWAY_TIMEOUT)
     if snapshot is None:
         return ProviderResult(status, [], [], error, time.perf_counter() - t0)  # type: ignore[arg-type]
-    legs = _snapshot_to_legs(snapshot, dep, arr, date_)
+    if domestic:
+        legs, note = _domestic_to_legs(snapshot, dep, arr, date_), _domestic_partner_note(snapshot)
+    else:
+        legs, note = _snapshot_to_legs(snapshot, dep, arr, date_), _partner_note(snapshot)
     seconds = time.perf_counter() - t0
     if not legs:
         return ProviderResult("empty", [], [], None, seconds)
-    return ProviderResult("ok", legs, [], _partner_note(snapshot), seconds)
+    return ProviderResult("ok", legs, [], note, seconds)
 
 
 def _snapshot_to_rts(snapshot: dict, dep: str, arr: str, out_date: date) -> list[RtQuote]:
@@ -331,7 +450,7 @@ async def search_roundtrip(
 ) -> ProviderResult:
     t0 = time.perf_counter()
     status, snapshot, error = await _post_search(
-        client, _roundtrip_body(dep, arr, out_date, ret_date), NAVER_ROUNDTRIP_TIMEOUT,
+        client, API_URL, _roundtrip_body(dep, arr, out_date, ret_date), NAVER_ROUNDTRIP_TIMEOUT,
     )
     if snapshot is None:
         return ProviderResult(status, [], [], error, time.perf_counter() - t0)  # type: ignore[arg-type]

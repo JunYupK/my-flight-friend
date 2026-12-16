@@ -12,6 +12,7 @@ export interface Preferences {
 
 export interface TripSummary {
   id: number;
+  origin: string;
   destination: string;
   out_date: string;
   ret_date: string;
@@ -196,13 +197,22 @@ export interface RunSnapshotStatus {
   status: string;
 }
 
+// 이 run에서 worker가 하는 호출 (서버 domain.schedule.planned_calls) — 진행 칩은 이 목록대로 그린다.
+export interface PlannedCall {
+  provider: string;
+  kind: "oneway" | "roundtrip";
+  direction: "out" | "in" | null;
+}
+
 export interface RunStatus {
   id: number;
   status: string;
+  calls: PlannedCall[];
   snapshots: RunSnapshotStatus[];
 }
 
 export interface TripCreateInput {
+  origin: "ICN" | "GMP";
   destination: string;
   out_date: string;
   ret_date: string;

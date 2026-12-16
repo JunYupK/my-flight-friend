@@ -11,16 +11,19 @@ const IATA = /^[A-Za-z]{3}$/;
 export default function DestinationCombobox({
   value,
   onChange,
+  exclude = [],
 }: {
   value: string;
   onChange: (code: string) => void;
+  /** 고를 수 없는 공항 코드 (예: 출발 공항) — 검색·인기 목록·직접 입력에서 모두 뺀다 */
+  exclude?: string[];
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const raw = query.trim();
   const custom = IATA.test(raw) ? raw.toUpperCase() : null;
-  const showCustom = custom !== null && findAirport(custom) === null;
-  const results = searchAirports(raw);
+  const showCustom = custom !== null && findAirport(custom) === null && !exclude.includes(custom);
+  const results = searchAirports(raw).filter((a) => !exclude.includes(a.code));
 
   const pick = (code: string) => {
     onChange(code);

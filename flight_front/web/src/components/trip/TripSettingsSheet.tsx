@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import OriginNote from "@/components/common/OriginNote";
 import { cityName } from "@/data/airports";
 import type { TripInfo, TripPatchInput, TripView } from "@/types";
 import { shortMd } from "@/utils";
@@ -153,7 +154,8 @@ export default function TripSettingsSheet({ view, open, onOpenChange, onSaved }:
           <DialogHeader>
             <DialogTitle>이 여행을 삭제할까요?</DialogTitle>
             <DialogDescription>
-              {cityName(trip.destination) ?? trip.destination} {shortMd(trip.out_date)}–{shortMd(trip.ret_date)} ·
+              {cityName(trip.destination) ?? trip.destination} <OriginNote origin={trip.origin} />{" "}
+              {shortMd(trip.out_date)}–{shortMd(trip.ret_date)} ·
               가격 이력과 알림 기록도 함께 지워지고 되돌릴 수 없어요.
             </DialogDescription>
           </DialogHeader>
